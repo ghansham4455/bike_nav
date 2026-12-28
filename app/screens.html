@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BikeNav screens</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { height: auto; }
+    body { padding: 20px 16px 32px; }
+    h1, p, #grid { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size: 22px; }
+    p { color: var(--dim); margin-bottom: 18px; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; }
+    figcaption { color: var(--dim); font-size: 13px; text-align: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Handlebar screens</h1>
+  <p>128×64, moving as they do on the ESP32-C3.</p>
+  <div id="grid"></div>
+  <script type="module">
+    import { Device, MODE, paint } from './js/device.js';
+    import * as proto from './js/protocol.js';
+    import * as nav from './js/nav.js';
+    import demoRoute from './js/demo-route.js';
+
+    const route = nav.buildRoute(demoRoute);
+    const turn = route.turns.find((t) => t.name === 'Brigade Road');
+
+    // Put a virtual unit at a point on the demo route.
+    function feed(device, now, along, extra = {}) {
+      const win = proto.routeWindow(route, along, 1);
+      if (device.routeId !== 1) win.packets.forEach((p) => device.packet(p, now));
+      const p = nav.progress(route, along);
+      const at = proto.windowAlong(route, win, along);
+      device.packet(proto.statePacket({
+        routeId: 1, mode: MODE.RIDE, turn: proto.turnKind(p.turn), isEnd: win.isEnd,
+        eta: new Date(2026, 0, 1, 18, 5), name: p.turn.name, along: at, turnAt: at + p.toTurn * 10,
+        remaining: p.remaining, total: route.length, speed: 0, minutes: 7, ...extra,
+      }), now);
+    }
+
+    const BOOT = 2000; // skip the splash for every tile but the first
+    const tiles = [
+      ['Start up', (d, t) => t % 2600],
+      ['Waiting for phone', (d, t) => BOOT + t],
+      ['Connected', (d, t) => { d.connected(true, t); return BOOT + t; }],
+      ['Ride: turn, map, speed, arrival', (d, t) => {
+        const now = BOOT + t;
+        d.connected(true, now);
+        const s = Math.floor(t / 1000) % 12;
+        if (s !== d.second) { d.second = s; feed(d, now, turn.along - 220 + s * 12, { speed: 12 }); }
+        return now;
+      }],
+      ['Turn now (under 40 m)', (d, t) => {
+        const now = BOOT + t;
+        d.connected(true, now);
+        feed(d, now, turn.along - 25);
+        return now;
+      }],
+      ['Off route', (d, t) => { const now = BOOT + t; d.connected(true, now); feed(d, now, 300, { mode: MODE.OFF_ROUTE }); return now; }],
+      ['Arrived', (d, t) => { const now = BOOT + t; d.connected(true, now); feed(d, now, route.length, { mode: MODE.ARRIVED }); return now; }],
+      ['Signal lost', (d, t) => {
+        const now = BOOT + t;
+        if (!d.second) { d.second = 1; d.connected(true, now); feed(d, now, turn.along - 150); }
+        d.connected(false, now);
+        if (now - d.unlinkedAt > 30000) d.unlinkedAt = now;
+        return now;
+      }],
+    ];
+
+    const units = tiles.map(([label, step]) => {
+      const figure = document.createElement('figure');
+      figure.innerHTML = '<div class="unit"><span class="screw a"></span><span class="screw b"></span><canvas width="768" height="384"></canvas></div><figcaption></figcaption>';
+      figure.querySelector('figcaption').textContent = label;
+      document.getElementById('grid').append(figure);
+      return { device: new Device(), canvas: figure.querySelector('canvas'), step };
+    });
+
+    let drawn = 0;
+    requestAnimationFrame(function frame(t) {
+      requestAnimationFrame(frame);
+      if (t - drawn < 32) return;
+      drawn = t;
+      for (const u of units) {
+        const now = u.step(u.device, Math.floor(t));
+        if (now < u.device.lastFrame) u.device = new Device();
+        paint(u.canvas, u.device.render(now));
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0c10">
+  <title>BikeNav</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-phase="idle">
+  <div id="map"></div>
+
+  <header class="top">
+    <form id="search" role="search" class="glass">
+      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 21 12 16.5 4 21Z"/></svg>
+      <input id="query" type="search" placeholder="Where to?" autocomplete="off" enterkeyhint="search" aria-label="Destination">
+      <button type="submit" class="icon" aria-label="Search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      </button>
+    </form>
+    <button id="connect" class="glass chip" type="button"><i></i><span id="connectLabel">Connect</span></button>
+    <div id="results" class="glass"></div>
+  </header>
+
+  <main class="sheet glass">
+    <button id="handle" type="button" aria-label="Show or hide the screen preview"></button>
+
+    <section class="device" aria-label="Handlebar screen preview">
+      <div class="unit">
+        <span class="screw a"></span><span class="screw b"></span>
+        <canvas id="oled" width="768" height="384"></canvas>
+        <button id="boot" type="button" title="Device button: tap for zoom, hold for night mode" aria-label="Device button"></button>
+      </div>
+      <div class="under">
+        <span class="live"><i></i><b id="screenName">Starting up</b></span>
+        <span class="swatches" aria-label="Colour of your OLED">
+          <button type="button" data-color="#eaf6ff" style="--c:#eaf6ff" aria-pressed="true" aria-label="White OLED"></button>
+          <button type="button" data-color="#4cc2ff" style="--c:#4cc2ff" aria-pressed="false" aria-label="Blue OLED"></button>
+        </span>
+      </div>
+    </section>
+
+    <p id="note" role="status"></p>
+
+    <section class="panel idle">
+      <div id="mode" class="segmented" aria-label="Vehicle">
+        <button type="button" data-value="moto" aria-pressed="true">Motorbike</button>
+        <button type="button" data-value="cycle" aria-pressed="false">Bicycle</button>
+      </div>
+      <button id="demo" type="button" class="btn primary">Watch a demo ride</button>
+    </section>
+
+    <section class="panel ready">
+      <h2 id="destName">Destination</h2>
+      <div class="stats">
+        <div><strong id="routeTime">–</strong><small>minutes</small></div>
+        <div><strong id="routeKm">–</strong><small>km</small></div>
+        <div><strong id="routeEta">–</strong><small>arrive</small></div>
+      </div>
+      <div class="row">
+        <button id="clear" type="button" class="btn">Cancel</button>
+        <button id="start" type="button" class="btn primary">Start ride</button>
+      </div>
+    </section>
+
+    <section class="panel riding">
+      <div class="turn">
+        <div class="turnIcon"><svg id="turnIcon" viewBox="-3 -3 30 30"></svg></div>
+        <div>
+          <strong id="turnDistance">–</strong>
+          <span id="turnRoad"></span>
+        </div>
+      </div>
+      <div class="bar"><div id="progress"></div></div>
+      <div class="stats">
+        <div><strong id="speed">0</strong><small>km/h</small></div>
+        <div><strong id="left">–</strong><small>km left</small></div>
+        <div><strong id="eta">–</strong><small>arrive</small></div>
+      </div>
+      <button id="stop" type="button" class="btn stop">End ride</button>
+    </section>
+
+    <section class="panel arrived">
+      <h2>You have arrived</h2>
+      <p id="summary"></p>
+      <button id="done" type="button" class="btn primary">Done</button>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

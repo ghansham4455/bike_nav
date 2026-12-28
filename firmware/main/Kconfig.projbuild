@@ -1,0 +1,19 @@
+menu "BikeNav"
+    config BIKENAV_SDA_GPIO
+        int "OLED SDA pin"
+        default 20
+    config BIKENAV_SCL_GPIO
+        int "OLED SCL pin (marked SCK on some modules)"
+        default 21
+    config BIKENAV_BUTTON_GPIO
+        int "Button pin (9 is the BOOT button on most ESP32-C3 boards)"
+        default 9
+    choice BIKENAV_OLED
+        prompt "OLED controller"
+        default BIKENAV_OLED_SH1106
+        config BIKENAV_OLED_SH1106
+            bool "SH1106 (most 1.3 inch modules)"
+        config BIKENAV_OLED_SSD1306
+            bool "SSD1306 (choose this if the picture is shifted by 2 pixels)"
+    endchoice
+endmenu
