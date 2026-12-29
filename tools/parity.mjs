@@ -40,7 +40,7 @@ const run = (ms) => {
 const route = nav.buildRoute(demo);
 let win = null;
 let id = 0;
-const ride = (along, mode = MODE.RIDE, speed = 12, name) => {
+const ride = (along, mode = MODE.RIDE, speed = 12, name, noGps = false) => {
   if (!win || proto.needsNewWindow(route, win, along)) {
     win = proto.routeWindow(route, along, ++id);
     win.packets.forEach(send);
@@ -50,7 +50,7 @@ const ride = (along, mode = MODE.RIDE, speed = 12, name) => {
   send(proto.statePacket({
     routeId: win.id, mode, turn: proto.turnKind(p.turn), isEnd: win.isEnd,
     eta: new Date(2026, 0, 1, 18, 5), name: name ?? p.turn.name, along: at,
-    turnAt: at + p.toTurn * 10, remaining: p.remaining, total: route.length, speed, minutes: 7,
+    turnAt: at + p.toTurn * 10, remaining: p.remaining, total: route.length, speed, minutes: 7, noGps,
   }));
 };
 
@@ -64,6 +64,7 @@ for (let a = 0; a < route.length - 20; a += 12) {
 }
 ride(900, MODE.RIDE, 0, 'A VERY LONG ROAD NAME');
 ride(route.turns.at(-2).along - 10, MODE.RIDE, 0, 'A VERY LONG ROAD NAME'); run(3000);
+ride(800, MODE.RIDE, 0, undefined, true); run(2000);   // GPS lost
 ride(600); run(7000);            // phone goes quiet: signal lost
 link(false); run(2000); link(true);
 ride(700, MODE.OFF_ROUTE); run(2000);

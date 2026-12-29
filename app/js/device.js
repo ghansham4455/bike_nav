@@ -495,12 +495,13 @@ export class Device {
       default: this.drawArrived(now); break;
     }
 
-    if (this.screen >= SCR.RIDE && this.screen !== SCR.ARRIVED && (!this.linked || now - this.st.rx > LOST_MS)) {
+    const lost = !this.linked || now - this.st.rx > LOST_MS;
+    if (this.screen >= SCR.RIDE && this.screen !== SCR.ARRIVED && (lost || (this.st.flags & 2))) {
       const cx = this.screen === SCR.RIDE ? RIDER_X : 64;
       g.rect(cx - 37, 17, 74, 17, BLACK);
       g.rect(cx - 36, 18, 72, 15, WHITE);
       if (div(now, 500) % 2) g.rect(cx - 35, 19, 70, 13, BLACK);
-      g.center(cx, 22, 'SIGNAL LOST', 1, INVERT);
+      g.center(cx, 22, lost ? 'SIGNAL LOST' : 'GPS LOST', 1, INVERT);
     }
     if (now < this.toastUntil) {
       const w = g.textW(this.toast, 1) + 10;

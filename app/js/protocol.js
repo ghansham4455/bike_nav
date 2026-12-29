@@ -75,12 +75,12 @@ export const plainName = (s) => (s || '').normalize('NFD').toUpperCase()
 
 export function statePacket({
   routeId = 0, mode = MODE.READY, turn = 0, isEnd = false, eta = new Date(), name = '',
-  along = 0, turnAt = 0, remaining = 0, total = 0, speed = 0, minutes = 0,
+  along = 0, turnAt = 0, remaining = 0, total = 0, speed = 0, minutes = 0, noGps = false,
 }) {
   const label = plainName(name);
   const out = new Uint8Array(28 + label.length);
   const view = new DataView(out.buffer);
-  out.set([2, routeId, mode, turn, isEnd ? 1 : 0, eta.getHours(), eta.getMinutes(), label.length]);
+  out.set([2, routeId, mode, turn, (isEnd ? 1 : 0) | (noGps ? 2 : 0), eta.getHours(), eta.getMinutes(), label.length]);
   view.setInt32(8, Math.round(along), true);
   view.setInt32(12, Math.round(turnAt), true);
   view.setUint32(16, Math.max(0, Math.round(remaining)), true);

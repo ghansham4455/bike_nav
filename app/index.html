@@ -48,7 +48,19 @@
         <button type="button" data-value="moto" aria-pressed="true">Motorbike</button>
         <button type="button" data-value="cycle" aria-pressed="false">Bicycle</button>
       </div>
+      <button id="resume" type="button" class="btn" hidden>Resume last ride</button>
       <button id="demo" type="button" class="btn primary">Watch a demo ride</button>
+      <details class="settings">
+        <summary>Search and maps: <b id="provider">OpenStreetMap</b></summary>
+        <p>For Google Maps, paste your own API key. It stays in this browser only.</p>
+        <input id="key" type="password" placeholder="Google Maps API key" autocomplete="off" aria-label="Google Maps API key">
+        <div class="row">
+          <button id="keyRemove" type="button" class="btn">Remove</button>
+          <button id="keySave" type="button" class="btn">Save key</button>
+        </div>
+        <p>Google's <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">Maps terms</a>
+          and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a> apply when a key is used.</p>
+      </details>
     </section>
 
     <section class="panel ready">

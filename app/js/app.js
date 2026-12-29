@@ -1,20 +1,36 @@
 import * as ble from './ble.js';
+import * as places from './places.js';
+import { googleMap, leafletMap, noMap } from './maps.js';
 import * as nav from './nav.js';
 import * as proto from './protocol.js';
 import { Device, MODE, PATHS, TURN, SCREEN_NAMES, distanceParts, paint } from './device.js';
 import demoRoute from './demo-route.js';
 
 const $ = (id) => document.getElementById(id);
-const ROUTERS = {
-  moto: 'https://routing.openstreetmap.de/routed-car/route/v1/driving/',
-  cycle: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/',
-};
 const DEMO_SPEED = 12; // m/s
+const GPS_LOST_MS = 10000;
+const GPS_RESTART_MS = 15000;
+const REROUTE_WAIT_MS = 15000;
+// Kept only in this browser. Never put a key into the code: the site is public.
+const KEY_STORE = 'bikenav.googleKey';
+const RIDE_STORE = 'bikenav.ride';
+
+const stored = (name) => { try { return localStorage.getItem(name); } catch { return null; } };
+const store = (name, value) => {
+  try {
+    if (value === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, value);
+  } catch { /* private browsing: nothing to remember */ }
+};
+
+const googleKey = stored(KEY_STORE);
+const provider = googleKey ? places.google(googleKey) : places.osm;
 
 const ride = {
   route: null, destination: null, vehicle: 'moto', isDemo: false,
   along: 0, speed: 0, fixAt: 0, seg: 0, offRoute: false, offCount: 0,
   ridden: 0, started: 0, win: null, winId: 0, routeDirty: true,
+  goodFixAt: 0, watchAt: 0, gpsLost: false, rerouteAfter: 0,
 };
 let phase = 'idle'; // idle | ready | riding | arrived
 let timer = null;
@@ -45,7 +61,7 @@ requestAnimationFrame(frame);
 // Between GPS fixes, carry on at the last speed for a moment.
 function estimate() {
   const age = Math.max(0, (clock() - ride.fixAt) / 1000);
-  const moving = phase === 'riding' && !ride.offRoute;
+  const moving = phase === 'riding' && !ride.offRoute && !ride.gpsLost;
   const along = moving ? ride.along + ride.speed * Math.min(age, 3) : ride.along;
   return {
     along: Math.min(along, ride.route.length),
@@ -85,6 +101,7 @@ function push() {
       remaining: p.remaining,
       total: arrived ? ride.ridden + route.length : route.length,
       speed,
+      noGps: ride.gpsLost,
       minutes: Math.max(1, Math.round((Date.now() - ride.started) / 60000)),
     });
     showStats(along, speed, p);
@@ -130,7 +147,8 @@ function showStats(along, speed, p) {
     $('turnIcon').innerHTML = turnSvg(kind);
   }
   $('turnDistance').textContent = distanceParts(Math.round(p.toTurn)).join(' ');
-  $('turnRoad').textContent = ride.offRoute ? 'Finding a new route…'
+  $('turnRoad').textContent = ride.gpsLost ? 'GPS signal lost. Waiting…'
+    : ride.offRoute ? 'Finding a new route…'
     : p.turn.name || (p.turn.type === 'arrive' ? 'Destination' : p.turn.modifier);
   $('speed').textContent = Math.round(speed * 3.6);
   $('left').textContent = (left / 1000).toFixed(1);
@@ -143,49 +161,22 @@ function showStats(along, speed, p) {
 
 /* ---------- map ---------- */
 
-const L = window.L;
-let map = null;
-let layers = null;
-let rider = null;
-if (L) {
-  map = L.map('map', { zoomControl: false, attributionControl: false }).setView([12.9752, 77.6015], 15);
-  L.control.attribution({ position: 'topright' }).addTo(map);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
-  layers = L.layerGroup().addTo(map);
-} else {
-  $('map').textContent = '';
-}
+let map = noMap;
 
 // The part of the map not covered by the panels.
 function insets() {
+  // Google's map is sized to stay clear of them, so that its logo is never hidden.
+  if (document.body.classList.contains('google')) return { left: 24, top: 90, right: 24, bottom: 24 };
   if (window.innerWidth >= 900) return { left: 452, top: 24, right: 24, bottom: 24 };
   return { left: 24, top: 90, right: 24, bottom: document.querySelector('.sheet').offsetHeight + 16 };
 }
 
 function showRoute() {
-  if (!map) return;
-  layers.clearLayers();
-  const { latlngs } = ride.route;
-  L.polyline(latlngs, { color: '#000', weight: 11, opacity: 0.55 }).addTo(layers);
-  L.polyline(latlngs, { color: '#ff7a1a', weight: 6 }).addTo(layers);
-  L.circleMarker(latlngs.at(-1), { radius: 8, color: '#fff', weight: 3, fillColor: '#0a0c10', fillOpacity: 1 }).addTo(layers);
-  rider = L.marker(latlngs[0], {
-    icon: L.divIcon({ className: 'rider', html: '<svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 16.5 4 21Z"/></svg>', iconSize: [34, 34] }),
-  }).addTo(layers);
-  const i = insets();
-  map.fitBounds(L.latLngBounds(latlngs), { paddingTopLeft: [i.left, i.top], paddingBottomRight: [i.right, i.bottom], animate: false });
+  map.show(ride.route.latlngs, insets());
 }
 
 function followRider(latlng, along) {
-  if (!map || !rider) return;
-  rider.setLatLng(latlng);
-  const svg = rider.getElement()?.firstChild;
-  if (svg) svg.style.transform = `rotate(${nav.headingAt(ride.route, along)}rad)`;
-  if (phase !== 'riding') return;
-  const i = insets();
-  const zoom = 17;
-  const offset = L.point((i.left - i.right) / 2, (i.top - i.bottom) / 2);
-  map.setView(map.unproject(map.project(latlng, zoom).subtract(offset), zoom), zoom, { animate: true });
+  map.follow(latlng, nav.headingAt(ride.route, along), phase === 'riding', insets());
 }
 
 // Inverse of the route's local projection.
@@ -200,7 +191,7 @@ function toLatLng([x, y]) {
 
 function setRoute(osrm) {
   ride.route = nav.buildRoute(osrm);
-  Object.assign(ride, { along: 0, speed: 0, seg: 0, fixAt: clock(), offRoute: false, offCount: 0, win: null, routeDirty: true });
+  Object.assign(ride, { along: 0, speed: 0, seg: 0, fixAt: clock(), offRoute: false, offCount: 0, gpsLost: false, win: null, routeDirty: true });
   showRoute();
 }
 
@@ -222,12 +213,33 @@ function stopSources() {
 function tick() {
   if (ride.isDemo && phase === 'riding') {
     moveTo(Math.min(ride.route.length, ride.along + DEMO_SPEED), DEMO_SPEED);
+  } else if (phase === 'riding') {
+    watchGps();
   }
   push();
 }
 
+// Phones sometimes stop reporting positions; asking again usually brings them back.
+function watchGps() {
+  const now = clock();
+  if (now - ride.goodFixAt <= GPS_LOST_MS) return;
+  ride.gpsLost = true;
+  note('GPS signal lost. Waiting for it to come back…', true);
+  if (now - ride.watchAt > GPS_RESTART_MS) startWatch();
+}
+
+function startWatch() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  ride.watchAt = clock();
+  watchId = navigator.geolocation.watchPosition(onFix, (err) => {
+    note(`GPS: ${err.message}`, true);
+    if (err.code === err.PERMISSION_DENIED) endRide();
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+}
+
 function arrive() {
   stopSources();
+  store(RIDE_STORE, null);
   setPhase('arrived');
   const km = ((ride.ridden + ride.route.length) / 1000).toFixed(1);
   const minutes = Math.max(1, Math.round((Date.now() - ride.started) / 60000));
@@ -252,24 +264,29 @@ function startDemo() {
 function startGps() {
   if (!navigator.geolocation) return note('This browser has no GPS access.', true);
   stopSources();
-  Object.assign(ride, { ridden: 0, started: Date.now(), fixAt: clock() });
+  Object.assign(ride, { ridden: 0, started: Date.now(), fixAt: clock(), goodFixAt: clock(), gpsLost: false, rerouteAfter: 0 });
+  // So the ride can be picked up again if the phone closes the page.
+  store(RIDE_STORE, JSON.stringify({ destination: ride.destination, vehicle: ride.vehicle, at: Date.now() }));
   setPhase('riding');
   note('');
   keepAwake();
-  watchId = navigator.geolocation.watchPosition(onFix, (err) => {
-    note(`GPS: ${err.message}`, true);
-    if (err.code === err.PERMISSION_DENIED) endRide();
-  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+  startWatch();
   push();
   timer = setInterval(tick, 1000);
 }
 
 function onFix({ coords }) {
-  if (coords.accuracy > 60 || ride.offRoute) return;
+  if (coords.accuracy > 60) return;
+  ride.goodFixAt = clock();
+  if (ride.gpsLost) {
+    ride.gpsLost = false;
+    note('');
+  }
+  if (ride.offRoute) return;
   const point = ride.route.toXY(coords.latitude, coords.longitude);
   const hit = nav.snap(ride.route, point, ride.seg);
   if (hit.off > 40) {
-    if (++ride.offCount >= 3) reroute(coords);
+    if (++ride.offCount >= 3 && clock() >= ride.rerouteAfter) reroute(coords);
     return;
   }
   ride.offCount = 0;
@@ -292,16 +309,20 @@ async function reroute(coords) {
     if (phase !== 'riding') return;
     ride.ridden += ride.along;
     setRoute(osrm);
+    note('');
   } catch (err) {
+    // Keep showing the old route and try again later.
     note(err.message, true);
     ride.offRoute = false;
     ride.offCount = 0;
+    ride.rerouteAfter = clock() + REROUTE_WAIT_MS;
   }
   push();
 }
 
 function endRide() {
   stopSources();
+  store(RIDE_STORE, null);
   if (ride.isDemo) return clearRoute();
   Object.assign(ride, { offRoute: false, speed: 0 });
   setPhase('ready');
@@ -313,7 +334,7 @@ function endRide() {
 function clearRoute() {
   stopSources();
   Object.assign(ride, { route: null, destination: null, isDemo: false, win: null });
-  layers?.clearLayers();
+  map.clear();
   setPhase('idle');
   note('');
   push();
@@ -328,8 +349,14 @@ async function keepAwake() {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (phase === 'riding' && !ride.isDemo && document.visibilityState === 'visible') keepAwake();
+  if (document.visibilityState !== 'visible') return;
+  ble.retryNow();
+  if (phase === 'riding' && !ride.isDemo) {
+    keepAwake();
+    startWatch();
+  }
 });
+window.addEventListener('online', () => { ride.rerouteAfter = 0; });
 
 /* ---------- search and routing ---------- */
 
@@ -341,49 +368,39 @@ const currentPosition = () => new Promise((resolve, reject) => {
   );
 });
 
-async function getJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Map server error ${res.status}. Try again in a moment.`);
-  return res.json();
-}
-
-async function fetchRoute(from, to) {
-  const path = `${from.longitude},${from.latitude};${to.lon},${to.lat}`;
-  const data = await getJson(`${ROUTERS[ride.vehicle]}${path}?overview=full&geometries=geojson&steps=true`);
-  if (data.code !== 'Ok') throw new Error('No route found.');
-  return data.routes[0];
+function listResult(place) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const strong = document.createElement('strong');
+  strong.textContent = place.name;
+  const small = document.createElement('span');
+  small.textContent = place.address;
+  button.append(strong, small);
+  button.addEventListener('click', () => choose(place));
+  $('results').append(button);
 }
 
 async function search(event) {
   event.preventDefault();
   const q = $('query').value.trim();
   if (!q) return;
-  note('Searching…');
   $('results').replaceChildren();
+  const pasted = places.parsePlace(q);
+  if (pasted) return choose({ ...pasted, name: 'Pasted location' });
+  if (places.isShortLink(q)) {
+    return note('Short links cannot be opened here. In Google Maps, press and hold the place, copy the numbers shown, and paste them.', true);
+  }
+  note('Searching…');
   try {
-    const box = map ? map.getBounds().toBBoxString() : '';
-    const places = await getJson(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&viewbox=${box}&q=${encodeURIComponent(q)}`,
-    );
-    note(places.length ? '' : 'Nothing found. Add the area or city name.', !places.length);
-    for (const place of places) {
-      const [name, ...rest] = place.display_name.split(', ');
-      const button = document.createElement('button');
-      button.type = 'button';
-      const strong = document.createElement('strong');
-      strong.textContent = name;
-      const small = document.createElement('span');
-      small.textContent = rest.join(', ');
-      button.append(strong, small);
-      button.addEventListener('click', () => choose(place, name));
-      $('results').append(button);
-    }
+    const found = await provider.search(q, map.area());
+    note(found.length ? '' : 'Nothing found. Add the area or city name.', !found.length);
+    found.forEach(listResult);
   } catch (err) {
     note(err.message, true);
   }
 }
 
-async function choose(place, name) {
+async function choose(place) {
   $('results').replaceChildren();
   $('query').blur();
   stopSources();
@@ -392,15 +409,20 @@ async function choose(place, name) {
     const destination = { lat: place.lat, lon: place.lon };
     const osrm = await fetchRoute(await currentPosition(), destination);
     Object.assign(ride, { destination, isDemo: false });
-    $('destName').textContent = name;
+    $('destName').textContent = place.name;
+    $('resume').hidden = true;
     setPhase('ready');
     setRoute(osrm);
-    note('');
+    // Google asks apps to show this for two-wheeler and bicycle routes.
+    const beta = provider.name === 'Google Maps' ? 'Two-wheeler and bicycle routes are in beta. Watch the road. ' : '';
+    note(beta + (osrm.warnings || []).join(' '));
     push();
   } catch (err) {
     note(err.message, true);
   }
 }
+
+const fetchRoute = (from, to) => provider.route(from, to, ride.vehicle);
 
 /* ---------- controls ---------- */
 
@@ -411,6 +433,23 @@ $('stop').addEventListener('click', endRide);
 $('clear').addEventListener('click', clearRoute);
 $('done').addEventListener('click', clearRoute);
 $('handle').addEventListener('click', () => document.querySelector('.sheet').classList.toggle('small'));
+
+$('resume').addEventListener('click', () => {
+  const last = JSON.parse(stored(RIDE_STORE));
+  ride.vehicle = last.vehicle;
+  choose({ ...last.destination, name: 'Your last ride' });
+});
+
+$('keySave').addEventListener('click', () => {
+  const key = $('key').value.trim();
+  if (!key) return note('Paste your Google Maps key first.', true);
+  store(KEY_STORE, key);
+  location.reload();
+});
+$('keyRemove').addEventListener('click', () => {
+  store(KEY_STORE, null);
+  location.reload();
+});
 
 $('mode').addEventListener('click', (e) => {
   const button = e.target.closest('button');
@@ -439,11 +478,12 @@ $('boot').addEventListener('pointerup', () => {
 });
 
 $('connect').addEventListener('click', async () => {
-  if (ble.connected()) return ble.disconnect();
+  if (ble.active()) return ble.disconnect();
   try {
-    await ble.connect((on) => {
-      $('connect').classList.toggle('on', on);
-      $('connectLabel').textContent = on ? 'Connected' : 'Connect';
+    await ble.connect((status) => {
+      $('connect').classList.toggle('on', status === 'on');
+      $('connect').classList.toggle('retry', status === 'retry');
+      $('connectLabel').textContent = { on: 'Connected', retry: 'Reconnecting…', off: 'Connect' }[status];
       ride.routeDirty = true;
       push();
     });
@@ -451,6 +491,40 @@ $('connect').addEventListener('click', async () => {
     if (err.name !== 'NotFoundError') note(err.message, true);
   }
 });
+
+/* ---------- start-up ---------- */
+
+async function startMap() {
+  if (!googleKey) {
+    map = leafletMap($('map'));
+    return;
+  }
+  document.body.classList.add('google');
+  $('provider').textContent = 'Google Maps';
+  $('key').placeholder = 'A key is saved. Paste to replace it.';
+  // Keep the map, and so Google's logo, clear of the panel on a phone.
+  new ResizeObserver(() => {
+    document.body.style.setProperty('--sheet', `${document.querySelector('.sheet').offsetHeight}px`);
+  }).observe(document.querySelector('.sheet'));
+  try {
+    map = await googleMap($('map'), googleKey, () => note('Google rejected the key. Check it under Search and maps.', true));
+    if (ride.route) showRoute();
+  } catch (err) {
+    note(err.message, true);
+  }
+}
+
+function offerResume() {
+  try {
+    const last = JSON.parse(stored(RIDE_STORE));
+    $('resume').hidden = !(last && Date.now() - last.at < 6 * 3600 * 1000);
+  } catch {
+    store(RIDE_STORE, null);
+  }
+}
+
+startMap();
+offerResume();
 
 // Keep talking when parked, so the handlebar unit knows the phone is still there.
 setInterval(() => { if (!timer) push(); }, 1000);

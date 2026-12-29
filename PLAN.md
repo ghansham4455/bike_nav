@@ -52,6 +52,44 @@ Open `screens.html` to see them all moving.
 **Button** (the BOOT button on the board): tap to change map zoom (auto, near, far), hold for
 night mode. Both are remembered. After a minute with no phone the screen dims.
 
+## When a signal is lost
+
+| What drops | What happens |
+|---|---|
+| Bluetooth | The app reconnects by itself (1, 2, 4, then every 8 seconds) until you press disconnect |
+| Phone page stalls (connected but silent) | After 15 s the ESP32 cuts the link so a fresh one can be made |
+| No phone for 60 s after a ride | The ESP32 restarts. Change the time with `idf.py menuconfig` → BikeNav (0 turns it off) |
+| GPS | After 10 s the OLED shows **GPS LOST**, and the app asks for GPS again every 15 s |
+| Internet while off route | The old route stays on screen and a new one is tried 15 s later |
+| Display wire glitch | The display is reset and redrawn |
+| The phone closes the page | Open it again and press **Resume last ride** |
+
+After the app reopens you must press **Connect** again: the browser requires a tap.
+
+## Finding places with Google Maps
+
+**Free, no key:** in the Google Maps app, press and hold a place, copy the two numbers shown
+and paste them into the search box. A full link from a computer's address bar also works.
+Short `maps.app.goo.gl` links do not.
+
+**Google search, map and two-wheeler routes inside the app:**
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and add billing.
+2. Enable **Maps JavaScript API**, **Places API (New)** and **Routes API**.
+3. Create an API key. Restrict it to the website `https://ghansham4455.github.io/*` and to
+   those three APIs. Set a daily quota limit and a budget alert.
+4. In the app, open **Search and maps**, paste the key and press **Save key**.
+
+The key is kept in that browser only. **Never put it in the code**: the repository is public.
+
+Free every month on India pricing (checked December 2026): 70,000 map loads, 35,000 place
+searches and 7,000 two-wheeler routes. See
+[current prices](https://developers.google.com/maps/billing-and-pricing/pricing-india).
+
+**Terms risk.** Google's [terms](https://cloud.google.com/maps-platform/terms) do not allow
+its map data with a non-Google map (3.2.3(e)) or on a device built into a vehicle (3.2.3(f)).
+Drawing a Google route on this OLED may count, and Google could suspend the key.
+
 ## Parts and wiring
 
 ESP32-C3 board, 1.3" 128×64 I2C OLED, a small USB power bank (some switch off at low current,

@@ -14,3 +14,7 @@ typedef struct {
 // Every write from the phone lands in `queue` as a ble_packet_t.
 void ble_start(QueueHandle_t queue);
 bool ble_is_connected(void);
+// Cuts a link that has gone quiet, so the phone can make a fresh one.
+void ble_drop(void);
+// Starts advertising again if it ever stopped while nobody is connected.
+void ble_keep_advertising(void);

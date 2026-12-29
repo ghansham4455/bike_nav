@@ -14,6 +14,7 @@
 
 #define FRAME_MS 33
 #define LONG_PRESS_MS 700
+#define QUIET_DROP_MS 15000            // connected but silent: cut the link
 
 static const char *TAG = "bikenav";
 
@@ -26,6 +27,33 @@ static void load_prefs(void)
     nvs_get_u8(nvs, "night", &night);
     nvs_close(nvs);
     ui_set_prefs(zoom, night);
+}
+
+// The app talks every second. Silence means the link or the phone's page has stalled.
+static void watch_link(uint32_t now, bool got_data)
+{
+    static uint32_t heard_at, quiet_since;
+    static bool had_phone, was_connected;
+    bool connected = ble_is_connected();
+    if (got_data) {
+        had_phone = true;
+        heard_at = now;
+    }
+    if (got_data || (connected && !was_connected)) quiet_since = now;
+    was_connected = connected;
+
+    if (connected && now - quiet_since > QUIET_DROP_MS) {
+        ESP_LOGW(TAG, "nothing from the phone, dropping the link");
+        ble_drop();
+        quiet_since = now;
+    }
+    ble_keep_advertising();
+    // Only after a phone has talked, so a unit waiting on the desk never reboots in a loop.
+    if (CONFIG_BIKENAV_RESTART_SECONDS > 0 && had_phone &&
+        now - heard_at > CONFIG_BIKENAV_RESTART_SECONDS * 1000U) {
+        ESP_LOGW(TAG, "phone lost, restarting");
+        esp_restart();
+    }
 }
 
 static void save_prefs(void)
@@ -86,8 +114,19 @@ void app_main(void)
     for (;;) {
         uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
         ui_connected(ble_is_connected(), now);
-        while (xQueueReceive(queue, &packet, 0) == pdTRUE) ui_packet(packet.data, packet.len, now);
+        bool got_data = false;
+        while (xQueueReceive(queue, &packet, 0) == pdTRUE) {
+            ui_packet(packet.data, packet.len, now);
+            got_data = true;
+        }
+        watch_link(now, got_data);
         poll_button(now);
+
+        static uint32_t tried;
+        if (!display && now - tried > 2000) {   // plugged in late, or a bad start
+            tried = now;
+            display = oled_init() == ESP_OK;
+        }
 
         const uint8_t *frame = ui_render(now);
         if (display) {

@@ -8,6 +8,9 @@ menu "BikeNav"
     config BIKENAV_BUTTON_GPIO
         int "Button pin (9 is the BOOT button on most ESP32-C3 boards)"
         default 9
+    config BIKENAV_RESTART_SECONDS
+        int "Restart after this many seconds without the phone (0 = never)"
+        default 60
     choice BIKENAV_OLED
         prompt "OLED controller"
         default BIKENAV_OLED_SH1106

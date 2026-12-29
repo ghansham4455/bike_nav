@@ -51,6 +51,7 @@ button { cursor: pointer; border: 0; background: none; }
 .chip { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px; border-radius: 18px; font-weight: 650; font-size: 14px; }
 .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .chip.on i { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.chip.retry i { background: var(--accent-2); animation: pulse .8s infinite; }
 #results { grid-column: 1 / -1; border-radius: 18px; padding: 6px; max-height: 45vh; overflow: auto; }
 #results:empty { display: none; }
 #results button { display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; }
@@ -133,13 +134,25 @@ h2 { font-size: 20px; letter-spacing: -.01em; overflow: hidden; white-space: now
 .panel.arrived { text-align: center; }
 .panel.arrived p { color: var(--dim); }
 
+.settings { font-size: 13px; color: var(--dim); }
+.settings summary { cursor: pointer; text-align: center; padding: 4px; }
+.settings b { color: var(--text); }
+.settings[open] { display: grid; gap: 8px; }
+.settings input { width: 100%; min-height: 46px; margin: 8px 0; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(0, 0, 0, .3); color: var(--text); }
+.settings .btn { min-height: 44px; font-size: 14px; color: var(--text); }
+.settings p { margin: 8px 0 0; }
+.settings a { color: var(--accent-2); }
+.btn[hidden] { display: none; }
+
 @media (max-width: 899px) {
+  body.google #map { bottom: var(--sheet, 0px); }
   body[data-phase="riding"] .turnIcon { width: 62px; height: 62px; border-radius: 18px; }
   body[data-phase="riding"] .turnIcon svg { width: 42px; height: 42px; }
   body[data-phase="riding"] .turn strong { font-size: 32px; }
   .device { max-width: 340px; }
 }
 @media (min-width: 900px) {
+  body.google #map { left: 452px; }
   .top { right: auto; width: 420px; left: 16px; top: 16px; }
   .sheet { left: 16px; right: auto; bottom: auto; top: 80px; width: 420px; max-height: calc(100dvh - 96px); padding-bottom: 16px; border-radius: 28px; border-bottom: 1px solid var(--line); }
   #handle { visibility: hidden; height: 10px; }

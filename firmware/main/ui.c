@@ -553,12 +553,13 @@ const uint8_t *ui_render(uint32_t now)
     default: draw_arrived(now); break;
     }
 
-    if (screen >= SCR_RIDE && screen != SCR_ARRIVED && (!linked || now - st.rx > LOST_MS)) {
+    bool lost = !linked || now - st.rx > LOST_MS;
+    if (screen >= SCR_RIDE && screen != SCR_ARRIVED && (lost || (st.flags & 2))) {
         int cx = screen == SCR_RIDE ? RIDER_X : 64;
         gfx_rect(cx - 37, 17, 74, 17, BLACK);
         gfx_rect(cx - 36, 18, 72, 15, WHITE);
         if (now / 500 % 2) gfx_rect(cx - 35, 19, 70, 13, BLACK);
-        gfx_center(cx, 22, "SIGNAL LOST", 1, INVERT);
+        gfx_center(cx, 22, lost ? "SIGNAL LOST" : "GPS LOST", 1, INVERT);
     }
     if (now < toast_until) {
         int w = gfx_text_w(toast, 1) + 10;

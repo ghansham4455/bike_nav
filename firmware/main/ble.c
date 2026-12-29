@@ -11,6 +11,8 @@ static const char *TAG = "ble";
 static QueueHandle_t packets;
 static volatile bool connected;
 static uint8_t address_type;
+static volatile bool synced;
+static volatile uint16_t link_handle;
 
 // 6e1d000x-9b1a-4c6e-9d5a-b1ce0a7e0001, byte-reversed as NimBLE wants it.
 static const ble_uuid128_t service_uuid = BLE_UUID128_INIT(
@@ -51,7 +53,8 @@ static int on_gap(struct ble_gap_event *event, void *arg)
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         connected = event->connect.status == 0;
-        if (!connected) advertise();
+        if (connected) link_handle = event->connect.conn_handle;
+        else advertise();
         break;
     case BLE_GAP_EVENT_DISCONNECT:
         connected = false;
@@ -94,6 +97,7 @@ static void advertise(void)
 static void on_sync(void)
 {
     ESP_ERROR_CHECK(ble_hs_id_infer_auto(0, &address_type));
+    synced = true;
     advertise();
 }
 
@@ -118,3 +122,13 @@ void ble_start(QueueHandle_t queue)
 }
 
 bool ble_is_connected(void) { return connected; }
+
+void ble_drop(void)
+{
+    if (connected) ble_gap_terminate(link_handle, BLE_ERR_REM_USER_CONN_TERM);
+}
+
+void ble_keep_advertising(void)
+{
+    if (synced && !connected && !ble_gap_adv_active()) advertise();
+}
